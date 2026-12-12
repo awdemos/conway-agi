@@ -39,6 +39,10 @@ pub fn step<R: RngExt>(
     let mut deaths = 0;
     let mut emissions = 0;
     let mut rewarded = 0;
+    // Cells claimed by a budding parent this step, so two parents never
+    // double-count a birth on the same empty neighbor.
+    let mut claimed: std::collections::HashSet<(usize, usize)> =
+        std::collections::HashSet::new();
 
     for y in 0..h {
         for x in 0..w {
@@ -85,6 +89,7 @@ pub fn step<R: RngExt>(
                         > u16::from(Cell::BUD_COST) + u16::from(local_signal)
                     && (1..=3).contains(&neighbors)
                     && let Some((bx, by)) = find_empty_neighbor(current, x, y, rng)
+                    && !claimed.contains(&(bx, by))
                 {
                     let mut bud = Cell::alive(new_cell.genome);
                     bud.energy = Cell::BUD_COST;
@@ -92,6 +97,7 @@ pub fn step<R: RngExt>(
                     bud.state = new_cell.state;
                     bud.name = new_cell.name;
                     next.set(bx, by, bud);
+                    claimed.insert((bx, by));
                     new_cell.energy -= Cell::BUD_COST;
                     births += 1;
                 }
