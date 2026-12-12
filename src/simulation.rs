@@ -5,8 +5,8 @@ use crate::grid::Grid;
 use crate::reward::RewardChannel;
 use crate::rules::{StepResult, step};
 use crate::signal::SignalGrid;
-use rand::RngExt;
-use rand::rngs::ThreadRng;
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
 use std::collections::HashMap;
 
 pub struct Simulation {
@@ -17,7 +17,7 @@ pub struct Simulation {
     rewards: RewardChannel,
     decoder: Decoder,
     generation: u64,
-    rng: ThreadRng,
+    rng: StdRng,
     last_result: StepResult,
     avatar: Avatar,
     transcripts: HashMap<(usize, usize), Vec<(String, String)>>,
@@ -38,7 +38,7 @@ impl Simulation {
             rewards: RewardChannel::default(),
             decoder: Decoder::default(),
             generation: 0,
-            rng: rand::rng(),
+            rng: StdRng::from_rng(&mut rand::rng()),
             last_result: StepResult {
                 births: 0,
                 deaths: 0,
@@ -50,7 +50,10 @@ impl Simulation {
         }
     }
 
-    pub fn with_seed(mut self, density: f64) -> Self {
+    /// Seed the RNG deterministically and randomize the grid at `density`.
+    /// Same seed + density ⇒ same starting colony, so runs are reproducible.
+    pub fn with_seed(mut self, seed: u64, density: f64) -> Self {
+        self.rng = StdRng::seed_from_u64(seed);
         self.current.randomize(density, &mut self.rng);
         self.name_live_cells();
         self
@@ -174,8 +177,10 @@ impl Simulation {
             cell.violence = 0;
             self.signals.add(x, y, 64);
         } else {
+            let name = self.random_name();
             cell = Cell::alive(crate::cell::Genome::WILD);
             cell.energy = 120;
+            cell.name = name;
             self.signals.add(x, y, 96);
         }
         self.current.set(x, y, cell);
@@ -208,30 +213,32 @@ impl Simulation {
     }
 
     pub fn attachment_summary(&self) -> crate::cell::Attachment {
-        let mut total = crate::cell::Attachment::new();
+        // Accumulate in i32: i8 saturating_add would cap the sum at 127, and
+        // `count as i8` would wrap above 127 live cells (128 -> -128).
+        let mut total = [0i32; 5];
         let mut count = 0usize;
         for (_, _, cell) in self.current.iter() {
             if cell.is_alive() {
-                total.to_budding = total.to_budding.saturating_add(cell.attachment.to_budding);
-                total.to_emitting = total
-                    .to_emitting
-                    .saturating_add(cell.attachment.to_emitting);
-                total.to_resting = total.to_resting.saturating_add(cell.attachment.to_resting);
-                total.to_crowds = total.to_crowds.saturating_add(cell.attachment.to_crowds);
-                total.to_solitude = total
-                    .to_solitude
-                    .saturating_add(cell.attachment.to_solitude);
+                total[0] += i32::from(cell.attachment.to_budding);
+                total[1] += i32::from(cell.attachment.to_emitting);
+                total[2] += i32::from(cell.attachment.to_resting);
+                total[3] += i32::from(cell.attachment.to_crowds);
+                total[4] += i32::from(cell.attachment.to_solitude);
                 count += 1;
             }
         }
         if count > 0 {
-            total.to_budding /= count as i8;
-            total.to_emitting /= count as i8;
-            total.to_resting /= count as i8;
-            total.to_crowds /= count as i8;
-            total.to_solitude /= count as i8;
+            let n = count as i32;
+            let avg = |v: i32| (v / n).clamp(i8::MIN as i32, i8::MAX as i32) as i8;
+            return crate::cell::Attachment {
+                to_budding: avg(total[0]),
+                to_emitting: avg(total[1]),
+                to_resting: avg(total[2]),
+                to_crowds: avg(total[3]),
+                to_solitude: avg(total[4]),
+            };
         }
-        total
+        crate::cell::Attachment::new()
     }
 
     pub fn reset(&mut self, density: f64) {
@@ -311,5 +318,48 @@ impl Simulation {
             .max_by_key(|(_, c)| *c)
             .map(|(i, _)| i as u8)
             .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_seed_is_deterministic() {
+        let a = Simulation::new(20, 10).with_seed(42, 0.5);
+        let b = Simulation::new(20, 10).with_seed(42, 0.5);
+        assert_eq!(a.population(), b.population());
+        for (x, y, ca) in a.grid().iter() {
+            let cb = b.grid().get(x, y);
+            assert_eq!(ca.is_alive(), cb.is_alive(), "mismatch at ({x},{y})");
+            assert_eq!(ca.name, cb.name, "name mismatch at ({x},{y})");
+        }
+    }
+
+    #[test]
+    fn attachment_summary_survives_large_populations() {
+        // 200 live cells: `count as i8` would wrap to -56 in the old code.
+        let mut sim = Simulation::new(20, 10);
+        for y in 0..10 {
+            for x in 0..20 {
+                sim.poke(x, y);
+                if let Some(cell) = sim.current.get_mut(x, y) {
+                    cell.attachment.to_budding = 3;
+                }
+            }
+        }
+        assert_eq!(sim.population(), 200);
+        let summary = sim.attachment_summary();
+        // 200 cells * 3 / 200 = 3; the old i8 wrap gave 3 / -56 -> sign flip.
+        assert_eq!(summary.to_budding, 3, "average wrong: {summary:?}");
+    }
+
+    #[test]
+    fn poke_names_dead_cells() {
+        let mut sim = Simulation::new(4, 4);
+        sim.poke(1, 1);
+        let cell = sim.query_cell(1, 1).expect("poked cell alive");
+        assert!(!cell.name.iter().all(|b| *b == 0), "poked cell has no name");
     }
 }
