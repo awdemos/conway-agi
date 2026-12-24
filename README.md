@@ -1,6 +1,12 @@
 # conway-agi
 
-A terminal-based Conway's Game of Life implemented in Rust, extended with simple artificial-life primitives that make it a starting point for an **AGI simulation** substrate.
+A terminal version of Conway's Game of Life written in Rust, with extra rules layered on top: cells spend energy, inherit genome tags, emit and read diffusing chemical signals, and choose between a few actions using small per-cell weights that a human can reinforce with the number keys.
+
+## Requirements
+
+- A recent stable Rust toolchain. `Cargo.toml` declares `edition = "2024"`, so an older toolchain will not build it.
+- A terminal with color support. The interface uses `ratatui` and `crossterm`.
+- No network services are needed for the default build. An optional `llm` feature adds HTTP calls for cell dialogue.
 
 ## Run
 
@@ -12,35 +18,71 @@ cargo run --release
 
 ![Conway AGI simulation running in the terminal](conway-agi.gif)
 
+## Tests
+
+```bash
+cargo test
+```
+
+The crate also builds as a library (`src/lib.rs`), so the simulation types can be used from other Rust code.
+
+## The model in one paragraph
+
+Every live cell carries a small amount of state: an energy level, a genome tag, and a handful of decision weights. Each tick a cell picks one of three actions, bud, emit, or rest, based on those weights reading its energy, its neighbor count, the local signal level, and any reward a human has given. Signals live on a separate grid that diffuses outward and decays over time, so a cluster of emitters raises the signal level around itself and nearby cells read it. The grid itself is toroidal, meaning the left edge wraps to the right edge and the top to the bottom.
+
 ## Controls
+
+### Simulation
 
 | Key | Action |
 |-----|--------|
 | `q` | Quit |
 | `p` / `Space` | Pause / resume |
-| `r` | Reset with random seed |
+| `r` | Reset with a random seed |
 | `n` | Step one generation while paused |
-| `c` | Toggle cell / signal view |
 | `0-9` | Reward the corresponding signal type |
 | `+` / `-` | Increase / decrease speed |
-| `m` | Cycle visual theme (Neon → Voxel → CRT) |
-| `v` | Switch to Voxel City view |
-| `t` | Toggle CRT scanline/glitch overlay |
-| `l` | Toggle legend overlay |
-| `:` or `/` | Open chat prompt |
-| `Esc` | Cancel chat prompt |
+
+### View
+
+| Key | Action |
+|-----|--------|
+| `c` | Toggle between the cell view and the signal view |
+| `m` | Cycle the visual theme (Neon, Voxel, CRT) |
+| `v` | Switch to the Voxel City view |
+| `t` | Toggle the CRT scanline / glitch overlay |
+| `l` | Toggle the legend overlay |
+
+`c` changes what data the grid draws, while `m`, `v` and `t` change how it is drawn.
+
+### Chat
+
+| Key | Action |
+|-----|--------|
+| `:` or `/` | Open the chat prompt |
+| `Esc` | Cancel the chat prompt |
+
+### Avatar
+
+| Key | Action |
+|-----|--------|
+| `w` / `a` / `s` / `d` | Move the player avatar |
+| `x` | Query the cell under the avatar |
 | `z` | Force sleep mode |
-| `w`/`a`/`s`/`d` | Move player avatar |
-| `x` | Query the cell under your avatar (popup with traits/memory/transcript) |
-| Mouse left-click on cell | Open cell query popup |
-| Mouse left-click on empty | Poke a cell (inject energy/signal) |
+
+### Mouse
+
+| Action | Effect |
+|--------|--------|
+| Left-click a cell | Open the cell query popup |
+| Left-click empty space | Poke a cell (inject energy and signal) |
 
 ## Chatting with the colony
 
-Press `:` or `/` to open a prompt. Type an intent and press `Enter`. The colony will:
+Press `:` or `/` to open a prompt, type an intent, and press `Enter`. The colony will:
 
 1. Reward the matching signal type.
-2. Apply a small perturbation (e.g., boost budding, emitting, or resting).
+2. Apply a small perturbation, such as boosting budding, emitting, or resting.
 3. Reply after a short window with a symbol and a phrase based on the dominant signal type.
 
 Examples:
@@ -56,32 +98,37 @@ show me signal 7
 > Colony replies: ⚑ we brighten [joy]
 ```
 
-## Player avatar and RPG-style cell dialogue
+## Player avatar and cell dialogue
 
-Activate the player avatar with `w`/`a`/`s`/`d`. You control a single glowing cell that roams the grid. When your avatar touches or overlaps another live cell, you can talk to it with `:`/`/`. Each cell has:
+Move the player avatar with `w`/`a`/`s`/`d`. It is a single cell that roams the grid. When it overlaps another live cell, you can talk to that cell with `:` or `/`. Each cell keeps:
 
-- **Traits and memories** inherited from its genome, emotional state, and lifetime experiences.
-- A **dialogue transcript** recording what you said to it and what it replied.
-- An **LLM responder** (configurable via `OPENAI_API_KEY` or local endpoint) that generates in-character replies based on the cell's genome, state, memory, attachment preferences, and recent events.
+- Traits and preferences derived from its genome, plus its current emotional state.
+- A record of recent experiences, such as harm and soothing events.
+- A short dialogue transcript of what you said to it and what it replied.
 
-Cells remember every interaction and will reference prior conversations in future replies. This turns the substrate into a lightweight RPG where the player explores an evolving society of emotional, memory-bearing cells.
+With the `llm` feature enabled, replies are generated by a language model from the cell's genome, state, memory, preferences, and recent transcript. Without it, cells reply with symbolic in-character echoes.
 
 ### Enabling LLM-backed dialogue
 
-By default cells reply with symbolic in-character echoes. To use a real LLM (OpenAI-compatible), build with the `llm` feature and set your API key:
+`llm` is an optional Cargo feature that pulls in `reqwest`, `serde`, and `serde_json`. Run with:
 
 ```bash
-cargo build --release --features llm
+cargo run --release --features llm
+```
+
+Set an API key for an OpenAI-compatible endpoint:
+
+```bash
 OPENAI_API_KEY=sk-... cargo run --release --features llm
 ```
 
-You can also point to a local endpoint:
+Or point at a local endpoint:
 
 ```bash
 OPENAI_BASE_URL=http://localhost:1234/v1 OPENAI_MODEL=llama3 cargo run --release --features llm
 ```
 
-The responder sends the cell's name, emotional state, age, energy, signal type, attachment preferences, memory byte, and recent transcript to the model, asking for a short in-character reply.
+Without a key, the program falls back to the symbolic replies described above.
 
 ## Cell states and memory
 
@@ -91,44 +138,44 @@ Each live cell tracks an emotional state and a memory of recent experiences:
 |-------|---------|
 | `Calm` | Peace outweighs agitation and violence |
 | `Anxious` | Negative reward, crowding, nearby stress, low energy |
-| `Angry` | High violence + nearby violence |
-| `Sleepy` | High energy + peace |
-| `Passion` | Positive reward + high energy + budding attachment |
-| `Quietude` | High peace + resting attachment + solitude preference |
+| `Angry` | High violence plus nearby violence |
+| `Sleepy` | High energy plus peace |
+| `Passion` | Positive reward, high energy, budding attachment |
+| `Quietude` | High peace, resting attachment, solitude preference |
 
-Cells remember trauma, harm, and soothing events. Their preferences (attachments) for budding, emitting, resting, crowds, and solitude are inherited from parents and reinforced by experience. A small constant randomness adds noise to every cell's action selection.
+Cells remember trauma, harm, and soothing events. Their preferences for budding, emitting, resting, crowds, and solitude are inherited from parents and adjusted by experience. A small constant randomness adds noise to every action selection.
 
 ## Sleep and poke
 
-- **Sleep mode**: after 120 seconds of no input, the simulation slows to one tick every 2 seconds and dims the display. Press any key or move the mouse to wake it.
+- **Sleep mode**: after a period of no input, the simulation slows down and dims the display. Press any key or move the mouse to wake it. `z` forces sleep mode immediately.
 - **Poke**: left-click a cell to inject energy and signal. Alive cells are soothed and re-energized; dead cells are reborn.
 
-## What is special about this Game of Life?
+## What is different from standard Game of Life
 
-- **Conway rules remain intact**: cells with 2-3 neighbors survive; dead cells with exactly 3 live neighbors are born.
-- **Energy metabolism**: every live cell pays a metabolic cost each tick. Crowded cells pay more. Well-supported cells gain energy through "photosynthesis". Cells that hit zero energy die of starvation.
-- **Genome inheritance**: when a cell is born, it inherits a genome tag from its three parents. If parents disagree, the majority wins; ties are resolved randomly and mutations can occur. This creates lineages and selection pressure.
-- **Active reproduction**: cells can bud into empty neighbors when they have surplus energy, independent of the strict Conway birth rule.
+- **Conway rules remain intact**: cells with 2 or 3 neighbors survive; dead cells with exactly 3 live neighbors are born.
+- **Energy metabolism**: every live cell pays a metabolic cost each tick, and crowded cells pay more. Well-supported cells gain energy. Cells that reach zero energy die.
+- **Genome inheritance**: a newborn cell inherits a genome tag from its three parents. If the parents disagree, the majority wins, ties are broken randomly, and mutations can occur. This creates lineages and selection pressure.
+- **Active reproduction**: cells with surplus energy can bud into empty neighbors, independent of the strict Conway birth rule.
 - **Chemical signals**: a parallel signal grid diffuses and decays. Cells emit signals based on their genome and read local signal levels.
-- **Per-cell brain + human RL**: each cell has four weights that map energy, neighbors, signal, and reward to one of three actions (bud, emit, rest). Humans press `0-9` to reward signal types. Brains update in real time and are inherited with mutation.
-- **Human-readable message decoder**: the dominant signal type each tick is mapped to a symbol, producing a rolling "message" in the status bar.
-
-These additions turn the simulation from pure cellular automata into a minimal **human-in-the-loop evolutionary intelligence substrate**.
+- **Per-cell decision weights and human reinforcement**: each cell has a small set of weights mapping energy, neighbors, signal, and reward to one of the three actions. Humans press `0-9` to reward signal types. Weights update during the run and are inherited with mutation.
+- **Message decoder**: the dominant signal type each tick is mapped to a symbol, producing a rolling message in the status bar.
 
 ## Architecture
 
-- `src/cell.rs` — Cell state, genome, brain weights, emotional states, memory, attachment preferences.
-- `src/grid.rs` — Toroidal grid and neighbor queries.
-- `src/rules.rs` — Conway step, budding, signaling, brain action selection, reinforcement, state transitions.
-- `src/signal.rs` — Diffusable chemical signal grid.
-- `src/reward.rs` — Human reward channel.
-- `src/decoder.rs` — Signal-to-symbol message decoder.
-- `src/chat.rs` — Intent parser, symbolic reply generator, and LLM dialogue client.
-- `src/avatar.rs` — Player avatar cell that roams the grid.
-- `src/simulation.rs` — Buffers, tick loop, aggregate statistics, decoder update, poke, dominant state, avatar, cell transcripts.
-- `src/tui.rs` — ratatui terminal interface, chat input, sleep mode, mouse poke, visual modes.
-- `src/ui/` — Theme, grid renderer, HUD, legend, effects (cyberpunk visual system).
+- `src/cell.rs`: cell state, genome, decision weights, emotional states, memory, preferences.
+- `src/grid.rs`: toroidal grid and neighbor queries.
+- `src/rules.rs`: Conway step, budding, signaling, action selection, reinforcement, state transitions.
+- `src/signal.rs`: diffusable signal grid.
+- `src/reward.rs`: human reward channel.
+- `src/decoder.rs`: signal-to-symbol message decoder.
+- `src/chat.rs`: intent parser, symbolic reply generator, LLM dialogue client.
+- `src/avatar.rs`: player avatar cell.
+- `src/simulation.rs`: buffers, tick loop, aggregate statistics, decoder update, poke, dominant state, avatar, transcripts.
+- `src/tui.rs`: ratatui interface, chat input, sleep mode, mouse poke, visual modes.
+- `src/ui/`: theme, grid renderer, HUD, legend, effects.
 
-## Roadmap to a real AGI simulation
+## Design notes
 
-See [`docs/AGI-SIMULATION.md`](docs/AGI-SIMULATION.md) for a step-by-step design for evolving this substrate toward artificial general intelligence.
+- `DESIGN.md` at the repository root.
+- [`docs/AGI-SIMULATION.md`](docs/AGI-SIMULATION.md), a design sketch for extending this substrate toward artificial general intelligence (AGI).
+- `docs/superpowers/plans/`, planning notes for the interface work.
