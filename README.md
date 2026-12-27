@@ -1,12 +1,5 @@
 # conway-agi
 
-<!-- product-intro-video -->
-<a href="https://github.com/awdemos/conway-agi/releases/download/intro-video/awdemos-conway-agi-intro.mp4"><img src="https://github.com/awdemos/conway-agi/releases/download/intro-video/awdemos-conway-agi-preview.gif" alt="Conway AGI intro video preview (click for full video with sound)" width="100%"></a>
-
-<p align="center"><a href="https://github.com/awdemos/conway-agi/releases/download/intro-video/awdemos-conway-agi-intro.mp4">Watch or download the intro video with sound (MP4)</a> | <a href="https://github.com/awdemos/conway-agi/releases/download/intro-video/awdemos-conway-agi-poster.jpg">Poster image</a></p>
-<!-- /product-intro-video -->
-
-
 A terminal version of Conway's Game of Life written in Rust, with extra rules layered on top: cells spend energy, inherit genome tags, emit and read diffusing chemical signals, and choose between a few actions using small per-cell weights that a human can reinforce with the number keys.
 
 ## Requirements
