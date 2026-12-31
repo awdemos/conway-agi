@@ -1,5 +1,7 @@
 # conway-agi
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 A terminal version of Conway's Game of Life written in Rust, with extra rules layered on top: cells spend energy, inherit genome tags, emit and read diffusing chemical signals, and choose between a few actions using small per-cell weights that a human can reinforce with the number keys.
 
 ## Requirements
